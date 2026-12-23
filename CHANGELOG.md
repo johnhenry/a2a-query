@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Dev dependencies: `happy-dom` 20 -> `^21.0.4`** in the root and in `demo/`
+  (johnhenry/a2a-query#31), which clears GHSA-834v-8h66-3h79 and
+  GHSA-c8p4-j97h-3vg8. Test-only; nothing shipped changes. The lockfiles also
+  take the non-breaking `npm audit fix` results (root: `semver`; `demo/`: `vite`
+  7.3.8, `serve` 14.2.8, `ws` and others). `npm audit` reports 0 findings in
+  both projects.
+
 ## 0.1.0
 
 - **Browser transport guidance + tests** (johnhenry/a2a-query#25): new
