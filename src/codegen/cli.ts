@@ -9,7 +9,8 @@
 // the given URL doesn't answer with a card). Output goes to -o or stdout.
 
 import { readFile, writeFile } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type { AgentCard } from "@a2a-js/sdk";
 import { generateSkillModule, type GenerateSkillModuleOptions } from "./generate.js";
 
@@ -94,8 +95,17 @@ export async function runCodegenCli(argv: string[], io: CodegenCliIO = {}): Prom
   }
 }
 
-// Run when invoked as a bin (never when imported).
-const entry = process.argv[1];
-if (entry && import.meta.url === pathToFileURL(entry).href) {
+// Run when invoked as a bin (never when imported). npm installs bins as
+// symlinks, so argv[1] and this module are compared by their real paths.
+function isEntryPoint(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false; // argv[1] is not a file
+  }
+}
+if (isEntryPoint()) {
   process.exitCode = await runCodegenCli(process.argv.slice(2));
 }

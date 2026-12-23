@@ -8,6 +8,16 @@
   take the non-breaking `npm audit fix` results (root: `semver`; `demo/`: `vite`
   7.3.8, `serve` 14.2.8, `ws` and others). `npm audit` reports 0 findings in
   both projects.
+- **`a2a-query-codegen` runs when installed.** The npm bin is a symlink, so the
+  entry check never matched and the command exited 0 without doing anything. It
+  now compares real paths.
+- **Codegen accepts a card without `version`**; the generated header leaves the
+  version out instead of crashing.
+- **`@johnhenry/agent-query-core` is now `^0.3.0`** (was exactly `0.1.0-rc.4`)
+  (johnhenry/a2a-query#26). For TypeScript, an `InteractionBroker` is shared
+  only between packages that resolve the same copy of the core: a sibling still
+  pinned to another core version (`mcp-query` 0.9.0, `acp-query` 0.1.0) ships a
+  type that does not match this one.
 
 ## 0.1.0
 
