@@ -2,9 +2,12 @@
 // wire, identifier hygiene, and the CLI (in-process via runCodegenCli).
 
 import { describe, it, expect } from "vitest";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import type { AgentCard } from "@a2a-js/sdk";
 import { A2AQuery, SKILL_METADATA_KEY, generateSkillModule, type TaskHandle } from "../src/index.js";
 import { runCodegenCli } from "../src/codegen/cli.js";
@@ -104,6 +107,13 @@ describe("generator edge cases", () => {
     expect(out).toContain("DO NOT EDIT");
   });
 
+  it("a card without a version omits it from the header", () => {
+    const { version: _, ...card } = demoCard;
+    const out = generateSkillModule(card as AgentCard);
+    expect(out).toContain("// Agent: demo-agent\n");
+    expect(out).toContain("export function sendBookFlight(");
+  });
+
   it("default import specifiers point at the published package", () => {
     const out = generateSkillModule(demoCard, { hooks: true });
     expect(out).toContain('from "@johnhenry/a2a-query"');
@@ -176,6 +186,15 @@ describe("a2a-query-codegen CLI", () => {
       expect(await runCodegenCli([...argv], { ...sink, ...ioExtra })).toBe(1);
       expect(err.length).toBeGreaterThan(0);
     }
+  });
+
+  it("runs when invoked through a symlink, as an installed npm bin is", async () => {
+    const link = join(await mkdtemp(join(tmpdir(), "a2a-query-codegen-")), "a2a-query-codegen");
+    await symlink(fileURLToPath(new URL("../src/codegen/cli.ts", import.meta.url)), link);
+    const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", link, "--help"], {
+      cwd: fileURLToPath(new URL("..", import.meta.url)),
+    });
+    expect(stdout).toContain("usage:");
   });
 
   it("--help prints usage and exits 0", async () => {
