@@ -90,7 +90,8 @@ Send a `Message` (the SDK's ts-proto shape — note the `Part` oneof encoding).
 An A2A agent may answer with a direct `Message` (returned as-is) or a `Task`
 (cached and wrapped in a [`TaskHandle`](#taskhandle)). `opts.push` registers
 a push-notification webhook on the send itself — see
-[Push notifications](#push-notifications-webhooks).
+[Push notifications](#push-notifications-webhooks). `opts.deadline` bounds the
+wait — see [Deadlines](#deadlines).
 
 ```ts
 import type { Message } from "@a2a-js/sdk";
@@ -115,6 +116,40 @@ terminal task, and the `TaskHandle` owns the poll loop. Against a streaming
 agent, the send goes out as `sendMessageStream` and the handle is driven by the
 stream instead — same return shape, same handle surface (see
 [Streaming](#streaming)).
+
+#### Deadlines
+
+`deadline` is an absolute time in epoch milliseconds, not a duration. One budget
+covers the send, its retries, and observing the task it creates:
+
+```ts
+import { DeadlineExceededError } from "@johnhenry/a2a-query";
+
+const handle = (await q.sendMessage("travel", message, { deadline: Date.now() + 30_000 })) as TaskHandle;
+try {
+  await handle.result();
+} catch (err) {
+  if (err instanceof DeadlineExceededError) {
+    err.taskId;   // the task, or undefined when no reply to the send had arrived
+    err.deadline; // the epoch ms that passed
+  }
+}
+```
+
+- `sendMessage()` rejects with `DeadlineExceededError` when no reply has arrived
+  by the deadline (the agent may still have received the message). A deadline
+  already in the past rejects without sending.
+- `result()` rejects with it whatever non-terminal state the task is in, paused
+  included. Polling, the stream and retries stop, and the agent's `status` is not
+  marked `degraded` for it.
+- **The client only stops waiting.** The agent is not asked to cancel and the task
+  may keep running: call `handle.cancel()` to stop it, or `q.task(agent, taskId)`
+  for a new handle without a deadline.
+- After the deadline `respond()` on that handle rejects with the same error, and
+  an unanswered broker prompt for the task is withdrawn (audited as `"timeout"`).
+- Nothing goes on the wire. A2A defines no deadline field or extension, so
+  downstream agents are not told about it.
+- `task()`, `sendSkill()` and the generated skill helpers take no deadline.
 
 ### `task(agent, taskId)`
 
@@ -149,7 +184,8 @@ const sdkClient = await q.client("travel");
 
 ### `cache`
 
-The shared `QueryCache<A2AKey>` from `@johnhenry/agent-query-core`. Everything
+An `A2ACache`: the `QueryCache<A2AKey>` from `@johnhenry/agent-query-core` plus the
+listener hook below. Everything
 a2a-query knows lives here; invalidation is tag-driven (see [Keys & tags](#keys--tags)).
 
 ```ts
@@ -158,6 +194,24 @@ import { agentTag } from "@johnhenry/a2a-query";
 q.cache.invalidateTags([agentTag("travel")]); // blunt: everything from one agent
 q.cache.clear((k) => k.agent === "travel");   // evict instead of staling
 ```
+
+**`cache.onExternalInvalidate(listener)`** attaches to an already-built client and
+returns an unsubscribe. It is for bridges that mirror this cache into another store
+(e.g. TanStack Query) and need to hear about entries nobody is subscribed to:
+
+```ts
+const off = q.cache.onExternalInvalidate(({ tags, keys }) => {
+  // tags: ["task:travel:<id>", "artifact:travel:<id>:out"]
+});
+```
+
+It fires, whether or not a matching entry exists, on every `invalidateTags()`
+(`{ tags }`) and `invalidateKeys()` (`{ keys }`) call, and on every pushed update
+folded by `ingestPush` / `createWebhookHandler`, with the task tag and the tags of the
+artifacts in that push. A push notification comes after the cache write and does not
+mark the entries stale. Poll and stream writes do not fire it, nor does the webhook
+handler's follow-up `getTask` read. `cache.notifyExternalInvalidate({ tags })` is the
+same signal for custom receivers that write to the cache themselves.
 
 ### `status`
 
@@ -196,7 +250,7 @@ interface TaskHandle {
   agent: string;
   task(): Task | undefined;                       // latest cached snapshot
   subscribe(fn: (task: Task) => void): () => void; // live updates; returns unsubscribe
-  result(): Promise<Task>;                        // resolves on COMPLETED; rejects on FAILED/REJECTED/CANCELED
+  result(): Promise<Task>;                        // resolves on COMPLETED; rejects on FAILED/REJECTED/CANCELED, or a passed deadline
   respond(message: Message): Promise<void>;       // resume a paused task
   cancel(): Promise<void>;                        // ask the agent to cancel
   artifacts(): Artifact[];                        // from the artifact entries (see Artifacts)
@@ -690,7 +744,8 @@ Responses: `200` folded, `202` accepted-but-ignored (standalone message),
 
 `q.ingestPush(agent, streamResponse)` is exported on its own for custom
 receivers (queues, batched deliveries): it is the raw fold — no auth, no
-reconcile — returning the touched taskId.
+reconcile — returning the touched taskId. It also notifies
+[`cache.onExternalInvalidate`](#cache) listeners.
 
 ### Testing / honesty
 

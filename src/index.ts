@@ -10,6 +10,9 @@ export type {
   SendOptions,
   TaskHandle,
 } from "./client.js";
+export { A2ACache } from "./cache.js";
+export type { ExternalInvalidateEvent } from "./cache.js";
+export { DeadlineExceededError } from "./deadline.js";
 export { createWebhookHandler } from "./webhook.js";
 export type { WebhookHandlerOptions } from "./webhook.js";
 export { serializeA2AKey, cardTag, taskTag, artifactTag, agentTag } from "./keys.js";

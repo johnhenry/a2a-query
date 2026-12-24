@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **`sendMessage(..., { deadline })`** (johnhenry/a2a-query#10): an absolute
+  epoch-ms budget for the send, its retries and the task observation. When it
+  passes, `sendMessage()` or `result()` rejects with the new
+  `DeadlineExceededError`. Client-only: no metadata is written and the agent is not
+  asked to cancel. Without the option nothing changes.
+- **`cache.onExternalInvalidate(listener)`** (johnhenry/a2a-query#13): attach a
+  listener to an already-built client's cache. It fires for `invalidateTags` /
+  `invalidateKeys` and for pushed updates folded by `ingestPush` (which does not mark
+  the entries stale). `q.cache` is now an `A2ACache`, a subclass of the core
+  `QueryCache`; `A2ACache` and `ExternalInvalidateEvent` are exported.
 - **Dev dependencies: `happy-dom` 20 -> `^21.0.4`** in the root and in `demo/`
   (johnhenry/a2a-query#31), which clears GHSA-834v-8h66-3h79 and
   GHSA-c8p4-j97h-3vg8. Test-only; nothing shipped changes. The lockfiles also
