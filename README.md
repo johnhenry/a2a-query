@@ -28,6 +28,9 @@ the [TanStack-Query-of-A2A](https://github.com/johnhenry/mcp-query) move:
 - **Streaming** — `sendMessageStream`/`resubscribeTask` drive the handle over SSE, with
   drop → `degraded` → resubscribe (retried) → poll-fallback handled for you, and the
   family-rule `getTask` reconcile after every reattach.
+- **Deadlines** — `sendMessage(..., { deadline })` stops waiting at an absolute time and
+  rejects with `DeadlineExceededError`. Client-side only: the agent is not told and the
+  task is not cancelled.
 - **Artifact accessors** — artifact-kind cache entries, reactive chunk reads
   (`partText`/`artifactText`/`artifactsText`), and `detachArtifacts` for eviction control.
 - **Devtools wire tap** — `tapFetch` + `devtoolsWire` summarize every JSON-RPC exchange

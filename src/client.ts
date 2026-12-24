@@ -24,7 +24,6 @@ import {
 } from "@a2a-js/sdk/client";
 import {
   InteractionBroker,
-  QueryCache,
   StatusStore,
   runInterceptors,
   withRetry,
@@ -40,7 +39,9 @@ import {
 } from "@johnhenry/agent-query-core";
 
 import { artifactText as artifactTextOf, artifactsText } from "./artifacts.js";
-import { agentTag, artifactTag, cardTag, serializeA2AKey, taskTag, type A2AKey } from "./keys.js";
+import { A2ACache } from "./cache.js";
+import { Deadline } from "./deadline.js";
+import { agentTag, artifactTag, cardTag, taskTag, type A2AKey } from "./keys.js";
 import { tapFetch, type A2AWireSummary } from "./wire.js";
 import { x402Fetch, type X402Challenge } from "./x402.js";
 import { x402Interceptor, type X402Decision } from "./x402Interceptor.js";
@@ -219,6 +220,18 @@ export interface SendOptions {
    * so pair registration with polling/streaming rather than replacing them.
    */
   push?: PushConfigInit;
+  /**
+   * Absolute time (epoch ms, e.g. `Date.now() + 30_000`) after which this
+   * client stops waiting: `sendMessage()` or the handle's `result()` rejects
+   * with a `DeadlineExceededError`. One budget covers the send, its retries,
+   * and observing the task, including time spent paused for input.
+   *
+   * Client-only: nothing is written to the message or its metadata, and the
+   * agent is NOT asked to cancel, so the task may keep running. Call the
+   * handle's `cancel()` to stop it, or `task()` to observe it again. Absent ⇒
+   * wait until the task settles.
+   */
+  deadline?: number;
 }
 
 /** Paused, non-terminal states a human can resume; terminal states settle handles. */
@@ -292,7 +305,7 @@ function partSize(part: Part): number {
 const partsSize = (parts: Part[]): number => parts.reduce((n, p) => n + partSize(p), 0);
 
 export class A2AQuery {
-  readonly cache: QueryCache<A2AKey>;
+  readonly cache: A2ACache;
   readonly interactions?: InteractionBroker<InputDecision>;
   /** Per-agent connectivity (versioned, subscribable). Shared when injected via config. */
   readonly status: StatusStore;
@@ -328,7 +341,7 @@ export class A2AQuery {
         }),
       );
     }
-    this.cache = new QueryCache<A2AKey>({ serializeKey: serializeA2AKey });
+    this.cache = new A2ACache();
     this.status = cfg.status ?? new StatusStore();
   }
 
@@ -415,12 +428,16 @@ export class A2AQuery {
    * `degraded` with the attempt count and the `retryAt` stamp; a final failure
    * leaves it `degraded` (the client object is still usable — eviction, which
    * is terminal, sets `closed` in `client()` instead and wins over this).
+   * An aborted `signal` (a passed deadline) stops further attempts and leaves
+   * the connectivity state alone: running out of time is not an agent failure.
    */
-  private attempt<T>(agent: string, fn: () => Promise<T>, idempotent: boolean): Promise<T> {
+  private attempt<T>(agent: string, fn: () => Promise<T>, idempotent: boolean, signal?: AbortSignal): Promise<T> {
+    if (signal?.aborted) return Promise.reject(signal.reason);
     const policy = this.cfg.retry;
     const run = policy
       ? withRetry(() => fn(), policy, {
           idempotent,
+          signal,
           onRetry: (err, attemptNo, delayMs) =>
             this.setStatus(agent, {
               state: "degraded",
@@ -431,6 +448,12 @@ export class A2AQuery {
         })
       : fn();
     return run.catch((err) => {
+      if (signal?.aborted) {
+        const cur = this.status.get(agent);
+        // No retry is coming any more, so don't keep advertising one.
+        if (cur?.retryAt !== undefined) this.setStatus(agent, { state: cur.state, retryAt: undefined });
+        throw err;
+      }
       // Connect failures evict the client and set "closed" first — keep that.
       if (this.status.get(agent)?.state !== "closed") {
         this.setStatus(agent, { state: "degraded", lastError: asError(err), retryAt: undefined });
@@ -501,14 +524,21 @@ export class A2AQuery {
    * sent on every retry attempt (when a `retry` policy is configured). The A2A
    * messageId IS the idempotency key: an agent that already processed the id
    * can dedupe the duplicate delivery, which is what makes retrying a send safe.
+   *
+   * With `opts.deadline`, rejects with a `DeadlineExceededError` if no reply has
+   * arrived by then; the returned handle's `result()` observes the same deadline.
    */
   async sendMessage(agent: string, message: Message, opts: SendOptions = {}): Promise<Message | TaskHandle> {
+    const deadline = opts.deadline === undefined ? undefined : new Deadline(agent, opts.deadline);
+    deadline?.arm();
+    if (deadline?.signal.aborted) throw deadline.error(); // already past: don't send
+    const requestOptions = deadline && { signal: deadline.signal };
     const outbound: Message = message.messageId ? message : { ...message, messageId: newMessageId() };
     const params = { tenant: "", message: outbound, configuration: sendConfiguration(opts), metadata: undefined };
     // One retried closure covers BOTH modes: a failed stream open is re-attempted
     // whole (fresh generator, same messageId — the dedupe key), exactly like a
     // failed unary send.
-    const opened = await this.runOp(
+    const opening = this.runOp(
       { kind: "send", peer: agent, target: outbound.messageId, args: {}, state: {} },
       () =>
         this.attempt(
@@ -519,16 +549,22 @@ export class A2AQuery {
           > => {
             const client = await this.client(agent);
             if (await this.wantsStream(client)) {
-              const gen = client.sendMessageStream(params);
+              const gen = client.sendMessageStream(params, requestOptions);
               // Pull the first event here so connect errors surface under the retry policy.
               return { kind: "stream", gen, first: await gen.next() };
             }
-            return { kind: "unary", result: await client.sendMessage(params) };
+            return { kind: "unary", result: await client.sendMessage(params, requestOptions) };
           },
           true, // safe: the fixed messageId above is the dedupe key
+          deadline?.signal,
         ),
       true, // safe: the fixed messageId above is the dedupe key
     );
+    const opened = await (deadline
+      ? raceDeadline(opening, deadline, (late) => {
+          if (late.kind === "stream") void late.gen.return?.().catch(() => {});
+        })
+      : opening);
     this.markReady(agent);
     if (opened.kind === "unary") {
       const result = opened.result;
@@ -540,7 +576,7 @@ export class A2AQuery {
       });
       if (this.isTask(result)) {
         this.writeTask(agent, result);
-        return this.makeHandle(agent, result);
+        return this.makeHandle(agent, result, undefined, deadline);
       }
       return result;
     }
@@ -562,7 +598,7 @@ export class A2AQuery {
     this.emit({ type: "a2a:send", agent, taskId: task.id, messageId: outbound.messageId });
     this.emit({ type: "a2a:stream", agent, taskId: task.id, phase: "open" });
     this.writeTask(agent, task);
-    return this.makeHandle(agent, task, opened.gen);
+    return this.makeHandle(agent, task, opened.gen, deadline);
   }
 
   /** Whether task observation should stream, given the config mode and the agent card. */
@@ -726,6 +762,9 @@ export class A2AQuery {
    * `createWebhookHandler` wraps it with auth + the family-rule getTask
    * reconcile (pushes can arrive out of order or duplicated — never treat
    * the fold as authoritative).
+   *
+   * After the write, `cache.onExternalInvalidate` listeners get the touched
+   * task and artifact tags. The written entries are not marked stale.
    */
   ingestPush(agent: string, ev: StreamResponse): string | undefined {
     const p = ev.payload;
@@ -745,6 +784,7 @@ export class A2AQuery {
       case "task":
         this.writeTask(agent, p.value);
         this.emit({ type: "a2a:push", agent, taskId: p.value.id, payload: "task" });
+        this.notifyPushed(agent, p.value.id, (p.value.artifacts ?? []).map((a) => a.artifactId));
         return p.value.id;
       case "statusUpdate": {
         const { taskId } = p.value;
@@ -755,6 +795,7 @@ export class A2AQuery {
         const artifacts = this.cfg.detachArtifacts ? [] : this.artifacts(agent, taskId);
         this.writeTask(agent, { ...cur, status: p.value.status ?? cur.status, artifacts });
         this.emit({ type: "a2a:push", agent, taskId, payload: "statusUpdate" });
+        this.notifyPushed(agent, taskId);
         return taskId;
       }
       case "artifactUpdate": {
@@ -767,6 +808,7 @@ export class A2AQuery {
         const artifacts = at < 0 ? [...list, merged] : list.map((a, i) => (i === at ? merged : a));
         this.writeTask(agent, { ...current(taskId), artifacts });
         this.emit({ type: "a2a:push", agent, taskId, payload: "artifactUpdate" });
+        this.notifyPushed(agent, taskId, [incoming.artifactId]);
         return taskId;
       }
       case "message":
@@ -774,10 +816,18 @@ export class A2AQuery {
     }
   }
 
+  /** Announce a folded push to `cache.onExternalInvalidate` listeners. */
+  private notifyPushed(agent: string, taskId: string, artifactIds: string[] = []): void {
+    this.cache.notifyExternalInvalidate({
+      tags: [taskTag(agent, taskId), ...artifactIds.map((id) => artifactTag(agent, taskId, id))],
+    });
+  }
+
   private makeHandle(
     agent: string,
     seed: Task,
     initialStream?: AsyncGenerator<StreamResponse, void, undefined>,
+    deadline?: Deadline,
   ): TaskHandle {
     const key: A2AKey = { kind: "task", agent, taskId: seed.id };
     let loop: Promise<void> | undefined;
@@ -799,6 +849,7 @@ export class A2AQuery {
     let rejectResult!: (e: unknown) => void;
     const result = new Promise<Task>((res, rej) => ((resolveResult = res), (rejectResult = rej)));
     result.catch(() => {}); // callers may never ask for the result
+    const requestOptions = deadline && { signal: deadline.signal };
 
     /** Emit devtools events for state CHANGES and newly-arrived artifacts only. */
     const observe = (task: Task): void => {
@@ -841,6 +892,13 @@ export class A2AQuery {
       return settled;
     };
 
+    /** The deadline passed: stop observing, unless the cache already holds a terminal state. */
+    const expire = (): void => {
+      if (settle(currentTask())) return;
+      settled = true;
+      rejectResult(deadline!.error(seed.id));
+    };
+
     /**
      * Resume sends share the send idempotency contract: the messageId is fixed
      * before the first attempt and reused across retries (see `sendMessage`).
@@ -848,6 +906,9 @@ export class A2AQuery {
     const respond = async (message: Message): Promise<void> => {
       const current = (this.cache.getSnapshot(key)?.data as Task | undefined) ?? seed;
       const currentState = current.status?.state;
+      if (deadline?.passed && !(currentState !== undefined && TERMINAL.has(currentState))) {
+        throw deadline.error(seed.id);
+      }
       if (settled || (currentState !== undefined && TERMINAL.has(currentState))) {
         throw new Error(
           `task ${seed.id} is already terminal (${currentState !== undefined ? TaskState[currentState] : "settled"}); cannot respond`,
@@ -887,8 +948,10 @@ export class A2AQuery {
       const type = state === TaskState.TASK_STATE_INPUT_REQUIRED ? "input-required" : "auth-required";
       const kind = state === TaskState.TASK_STATE_INPUT_REQUIRED ? ("input" as const) : ("auth" as const);
       brokerInflight = this.interactions
-        .gate(type, agent, task)
-        .then(({ decision }) => {
+        // With a deadline, an unanswered prompt leaves the queue when it passes.
+        .gate(type, agent, task, deadline ? { timeoutMs: deadline.gateTimeoutMs() } : undefined)
+        .then(({ decision, timedOut }) => {
+          if (timedOut) return undefined; // nobody decided
           this.emit({ type: "a2a:gate", agent, taskId: task.id, kind, outcome: decision.action });
           if (decision.action === "approve" && decision.message) {
             return respond(decision.message).catch(() => {});
@@ -914,9 +977,10 @@ export class A2AQuery {
             agent,
             async () => {
               const client = await this.client(agent);
-              return client.getTask({ tenant: "", id: seed.id, historyLength: undefined });
+              return client.getTask({ tenant: "", id: seed.id, historyLength: undefined }, requestOptions);
             },
             true, // read
+            deadline?.signal,
           ),
         true, // read
       );
@@ -999,7 +1063,7 @@ export class A2AQuery {
                   agent,
                   async () => {
                     const client = await this.client(agent);
-                    const g = client.resubscribeTask({ tenant: "", id: seed.id });
+                    const g = client.resubscribeTask({ tenant: "", id: seed.id }, requestOptions);
                     // Pull the first event (the current task) here so connect errors
                     // surface under the retry policy.
                     const first = await g.next();
@@ -1007,10 +1071,12 @@ export class A2AQuery {
                     return g;
                   },
                   true, // read-shaped: attaching to an existing task
+                  deadline?.signal,
                 ),
               true, // read-shaped: attaching to an existing task
             );
           } catch {
+            if (settled) return true; // deadline passed while reattaching
             this.emit({ type: "a2a:stream", agent, taskId: seed.id, phase: "fallback" });
             return false; // retry policy exhausted — poll from here on
           }
@@ -1035,7 +1101,9 @@ export class A2AQuery {
           gen = undefined;
           if (await reconcile()) return true;
           await sleep(this.taskPollMs);
+          if (settled) return true; // deadline passed while waiting
         } catch (err) {
+          if (settled) return true; // deadline passed: we closed the stream, it did not drop
           // Mid-stream drop: degrade honestly, then loop back into resubscribe.
           this.emit({ type: "a2a:stream", agent, taskId: seed.id, phase: "drop" });
           this.setStatus(agent, { state: "degraded", lastError: asError(err), retryAt: undefined });
@@ -1048,6 +1116,16 @@ export class A2AQuery {
       if (loop || settled) return;
       loop = (async () => {
         if (settle(seed)) return;
+        if (deadline) {
+          deadline.signal.addEventListener("abort", expire, { once: true });
+          void result.catch(() => {}).then(() => deadline.disarm());
+          deadline.arm();
+          if (deadline.signal.aborted) {
+            expire(); // it may have aborted before the listener was attached
+            void initialStream?.return?.().catch(() => {});
+            return;
+          }
+        }
         maybeBroker(seed);
         let stream = initialStream;
         initialStream = undefined;
@@ -1082,6 +1160,7 @@ export class A2AQuery {
           }
           if (applyTask(task)) return;
           await sleep(this.taskPollMs);
+          if (settled) return; // deadline passed while waiting
         }
       })();
     };
@@ -1141,6 +1220,30 @@ export class A2AQuery {
         observe(task);
       },
     };
+  }
+}
+
+/**
+ * Wait for `opening` until the deadline. Losing the race rejects at once; the
+ * abandoned operation is left to end on its own (its signal is aborted) and
+ * `discard` releases a result that arrives anyway.
+ */
+async function raceDeadline<T>(opening: Promise<T>, deadline: Deadline, discard: (late: T) => void): Promise<T> {
+  const { signal } = deadline;
+  let onAbort!: () => void;
+  const expired = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([opening, expired]);
+  } catch (err) {
+    if (!signal.aborted) throw err;
+    opening.then(discard, () => {});
+    throw signal.reason; // not whatever the transport made of the abort
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+    deadline.disarm();
   }
 }
 
