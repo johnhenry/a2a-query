@@ -350,6 +350,9 @@ pauses **available to any UI** (cache snapshots, subscriptions, an approval
 queue) without prescribing one. If you are building a chat surface that renders
 an agent's stream, AG-UI/A2UI address that; if you are embedding agent *work* —
 tasks, approvals, dashboards — into an existing product, that is a2a-query's lane.
+The one touch point is `@johnhenry/a2a-query/a2ui`, for agents that send A2UI
+*as an artifact*: it validates and normalizes the payload and stops there. No
+renderer, no catalog, no function execution.
 The mcp-query analog of this argument (non-agentic apps as first-class protocol
 consumers) is developed at length in its
 [design doc](https://github.com/johnhenry/mcp-query).

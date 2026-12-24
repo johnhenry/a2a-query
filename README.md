@@ -41,6 +41,12 @@ the [TanStack-Query-of-A2A](https://github.com/johnhenry/mcp-query) move:
   the re-exported core hooks (`useAuditLog`, `usePeerStatus`, `useCacheEntry`, …).
 - **Skill codegen** — the `a2a-query-codegen` CLI (and `generateSkillModule`) turn an
   `AgentCard`'s skills into a typed `sendX(...)` module, with `useX(...)` hooks via `--hooks`.
+- **Cards from an AGNTCY directory** — `agentCardFromOasfRecord` takes the A2A card out of
+  an OASF record, ready to write into the card cache. It does not query a directory or
+  verify signatures.
+- **A2UI payloads** (`@johnhenry/a2a-query/a2ui`) — validates the A2UI 1.0 messages in
+  cached artifacts and turns them into surfaces and typed component trees for the renderer
+  you choose. It renders nothing and leaves catalog-specific checks to the renderer.
 - **Webhook push adapter** — `createWebhookHandler` turns an agent's push notifications
   into the same cache folds the poll/stream drivers write, followed by a reconcile read.
 
