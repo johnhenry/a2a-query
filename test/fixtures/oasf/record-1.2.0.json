@@ -1,0 +1,36 @@
+{
+  "name": "example.com/travel-agent",
+  "schema_version": "1.2.0",
+  "version": "2.1.0",
+  "description": "Books trips — flights & hôtels.",
+  "authors": [
+    "Example Organization"
+  ],
+  "created_at": "2026-12-20T12:00:00Z",
+  "skills": [
+    {
+      "name": "language_processing/language_understanding/contextual_comprehension",
+      "id": 10101
+    }
+  ],
+  "domains": [],
+  "modules": [
+    {
+      "name": "integration/a2a",
+      "id": 203,
+      "data": {
+        "card_schema_version": "1.0",
+        "url": "https://agents.example.com/travel",
+        "supported_protocols": [
+          "JSONRPC"
+        ]
+      },
+      "artifact": {
+        "media_type": "application/a2a-agent-card+json",
+        "size": 617,
+        "digest": "sha256:b07cab57b39a13501210dc0c5e8048a58ea46d3cb1aa0a3ae529d00e4d960f45",
+        "data": "eyJuYW1lIjoiVHJhdmVsIEFnZW50IiwiZGVzY3JpcHRpb24iOiJCb29rcyB0cmlwcyDigJQgZmxpZ2h0cyAmIGjDtHRlbHMuIiwidmVyc2lvbiI6IjIuMS4wIiwic3VwcG9ydGVkSW50ZXJmYWNlcyI6W3sidXJsIjoiaHR0cHM6Ly9hZ2VudHMuZXhhbXBsZS5jb20vdHJhdmVsIiwicHJvdG9jb2xCaW5kaW5nIjoiSlNPTlJQQyIsInByb3RvY29sVmVyc2lvbiI6IjEuMCJ9XSwicHJvdmlkZXIiOnsib3JnYW5pemF0aW9uIjoiRXhhbXBsZSBPcmdhbml6YXRpb24iLCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tIn0sImNhcGFiaWxpdGllcyI6eyJzdHJlYW1pbmciOnRydWUsInB1c2hOb3RpZmljYXRpb25zIjpmYWxzZX0sInNlY3VyaXR5U2NoZW1lcyI6eyJrZXkiOnsiYXBpS2V5U2VjdXJpdHlTY2hlbWUiOnsibmFtZSI6IlgtQVBJLUtleSIsImxvY2F0aW9uIjoiaGVhZGVyIn19fSwiZGVmYXVsdElucHV0TW9kZXMiOlsidGV4dC9wbGFpbiJdLCJkZWZhdWx0T3V0cHV0TW9kZXMiOlsidGV4dC9wbGFpbiJdLCJza2lsbHMiOlt7ImlkIjoiYm9vay1mbGlnaHQiLCJuYW1lIjoiQm9vayBmbGlnaHQiLCJkZXNjcmlwdGlvbiI6IkJvb2tzIGEgZmxpZ2h0LiIsInRhZ3MiOlsidHJhdmVsIl19XX0="
+      }
+    }
+  ]
+}

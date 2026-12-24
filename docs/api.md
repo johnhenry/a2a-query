@@ -24,6 +24,8 @@ to and what that means for interop, see the README's
 - [Devtools: `devtools` + `A2ADevtoolsEvent`](#devtools)
 - [React hooks: `@johnhenry/a2a-query/react`](#react-hooks-johnhenrya2aqreact)
 - [Skills: `sendSkill` + `a2a-query-codegen`](#skills-sendskill--a2a-query-codegen)
+- [Cards from an AGNTCY directory: `agentCardFromOasfRecord`](#cards-from-an-agntcy-directory)
+- [A2UI payloads: `@johnhenry/a2a-query/a2ui`](#a2ui-payloads)
 - [Push notifications: webhooks](#push-notifications-webhooks)
 - [Keys & tags](#keys--tags)
 - [Re-exported core primitives](#re-exported-core-primitives)
@@ -690,6 +692,110 @@ golden-file tests. Generated output is check-in friendly: regenerate and
 diff, like any orval-style client.
 
 See `examples/11-skill-codegen.ts`.
+
+---
+
+## Cards from an AGNTCY directory
+
+`agentCardFromOasfRecord(record)` returns the A2A agent card inside an
+[OASF](https://schema.oasf.outshift.com) record, the format the
+[AGNTCY Agent Directory](https://docs.agntcy.org/dir/overview/) stores. It is a
+pure, synchronous function: fetch the record with the directory's own client and
+pass the parsed JSON.
+
+```ts
+import { A2AQuery, agentCardFromOasfRecord, agentTag, cardTag } from "@johnhenry/a2a-query";
+
+const card = agentCardFromOasfRecord(record);
+const q = new A2AQuery({ agents: { travel: { url: card.supportedInterfaces[0].url } } });
+
+// Seed the card cache: card("travel") answers from it until it goes stale.
+q.cache.write({ kind: "card", agent: "travel" }, card, {
+  tags: [cardTag("travel"), agentTag("travel")],
+  staleTime: 5 * 60_000,
+});
+```
+
+- Reads OASF 0.7.0 to 1.2.x. From 1.2.0 the card is only in the A2A module's
+  `artifact`; before that it is in `data.card_data`, and an `artifact` wins if there is one.
+- Cards written for A2A 0.3 come back in the 1.0 shape. That does not make the
+  agent speak 1.0: see its `supportedInterfaces[].protocolVersion`.
+- When there is no usable card it throws an `OasfCardError`. `code` is
+  `"invalid-record"`, `"no-a2a-module"`, `"no-card"`, `"card-not-embedded"` or
+  `"invalid-card"`. For `"card-not-embedded"` the record only links its card: `urls`
+  says where.
+- **Nothing is verified.** Check the record's signature and `artifact.digest`
+  yourself before trusting a record from a directory you do not control.
+- Seeding covers `card()` only. The first `sendMessage()` still resolves the
+  agent's own card from its URL, and that card replaces the seeded one.
+
+---
+
+## A2UI payloads
+
+`@johnhenry/a2a-query/a2ui` handles agents that send a user interface as an
+artifact, in [A2UI 1.0](https://a2ui.org/specification/v1.0-a2ui/). It validates
+the messages, folds them into surfaces and links each surface's components into a
+tree. Your renderer takes it from there.
+
+```ts
+import { a2uiTree, applyA2uiMessages, readA2uiMessages } from "@johnhenry/a2a-query/a2ui";
+
+const { messages, issues } = readA2uiMessages(handle.artifacts());
+const { surfaces } = applyA2uiMessages(messages);
+
+for (const surface of surfaces.values()) {
+  const { root } = a2uiTree(surface);
+  if (root) render(root, surface.dataModel); // your renderer
+}
+```
+
+| Export | Does |
+|---|---|
+| `readA2uiMessages(artifacts)` | Valid messages from the parts marked `application/a2ui+json`, plus `issues` for the rest |
+| `applyA2uiMessages(messages, surfaces?)` | Applies create, update and delete in order. Returns `surfaces`, `functionCalls`, `functionResponses` and `issues`. Never mutates; pass the last `surfaces` to continue |
+| `a2uiTree(surface, { childRefs? })` | `{ root, issues }`: nodes with `type`, `catalogId`, the `component` as sent, and `children` |
+| `validateA2uiMessage(value)` / `isA2uiMessage(value)` | One message against the 1.0 schema |
+| `isA2uiPart(part)` | Whether a part is marked as A2UI |
+| `A2UI_MIME_TYPE`, `A2UI_EXTENSION_URI`, `A2UI_BASIC_CATALOG_ID` | The protocol's identifiers |
+
+**Issues, not exceptions.** A bad message is left out and the ones after it still
+count, as the protocol asks. Each issue has a `code`, a JSON Pointer `path`, a
+`message`, and where known the `surfaceId`, `componentId`, `artifactId`, `partIndex`
+and `messageIndex`.
+
+**While a surface is arriving**, `root` is undefined until a component with id
+`root` is there, and a child that is not there yet has no `node`. Neither is an issue.
+Read the artifacts again on each update; the result is the same as applying them step
+by step.
+
+**Other catalogs.** Which properties hold child ids depends on the catalog. The
+basic catalog is built in. For others pass `childRefs`:
+
+```ts
+a2uiTree(surface, {
+  childRefs: (component, catalogId) =>
+    catalogId === "example.com:kit" && component.component === "Split"
+      ? [
+          { path: "/left", id: component.left as string },
+          { path: "/right", id: component.right as string },
+        ]
+      : undefined, // the basic catalog's rules
+});
+```
+
+**What it does not do:**
+
+- Check component properties, function arguments or allowed parents against a
+  catalog. The 1.0 message schema leaves those open, so treat them as untrusted input.
+- Resolve bindings, repeat templates over their data, or run functions. A template
+  child carries `template.path`; `functionCalls` lists what the agent asked for.
+- Read A2UI 0.8 or 0.9. Those messages are reported as an unsupported version, and
+  parts marked with the older `application/json+a2ui` type are skipped.
+- Read messages a renderer sends to an agent (`action`, `callAgentFunction`).
+
+Trees are capped at 50 levels and 10,000 child references, so a small payload cannot
+expand without bound.
 
 ---
 

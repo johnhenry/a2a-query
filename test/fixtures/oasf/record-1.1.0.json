@@ -1,0 +1,86 @@
+{
+  "annotations": {
+    "a2a.supports_authenticated_extended_card": "false",
+    "lungo.hasBadgeOverride": "false",
+    "lungo.hasPolicyOverride": "false"
+  },
+  "authors": [
+    "agntcy/coffee-agntcy-maintainers"
+  ],
+  "created_at": "2026-06-23T03:33:02Z",
+  "description": "An AI agent that confirms the payment.",
+  "domains": [
+    {
+      "id": 204,
+      "name": "finance_and_business/consumer_goods"
+    }
+  ],
+  "modules": [
+    {
+      "data": {
+        "card_data": {
+          "additionalInterfaces": [
+            {
+              "transport": "slim",
+              "url": "slim://slim:46357/lungo/agents/accountant-agent"
+            },
+            {
+              "transport": "slimrpc",
+              "url": "slim://slim:46357/lungo/agents/accountant-agent"
+            }
+          ],
+          "capabilities": {
+            "streaming": true
+          },
+          "defaultInputModes": [
+            "text"
+          ],
+          "defaultOutputModes": [
+            "text"
+          ],
+          "description": "An AI agent that confirms the payment.",
+          "name": "Accountant agent",
+          "preferredTransport": "slim",
+          "protocolVersion": "0.3.0",
+          "skills": [
+            {
+              "description": "Returns the accounting / payment status of coffee bean orders.",
+              "examples": [
+                "Has the order moved from CUSTOMS_CLEARANCE to PAYMENT_COMPLETE yet?",
+                "Confirm payment completion for the Colombia shipment.",
+                "Did the Brazil order clear CUSTOMS_CLEARANCE and get marked PAYMENT_COMPLETE?",
+                "Is any payment still pending after CUSTOMS_CLEARANCE?",
+                "Mark the 50 lb Colombia order as PAYMENT_COMPLETE if customs is cleared."
+              ],
+              "id": "get_accounting_status",
+              "name": "Get Accounting Status",
+              "tags": [
+                "coffee",
+                "accounting",
+                "payments"
+              ]
+            }
+          ],
+          "supportsAuthenticatedExtendedCard": false,
+          "url": "slim://slim:46357/lungo/agents/accountant-agent",
+          "version": "1.0.0"
+        },
+        "card_schema_version": "v1.0.0"
+      },
+      "name": "integration/a2a"
+    }
+  ],
+  "name": "Accountant agent",
+  "schema_version": "1.1.0",
+  "skills": [
+    {
+      "id": 70601,
+      "name": "ai_ml_engineering/retrieval_augmented_generation/rag_pipeline_construction"
+    },
+    {
+      "id": 70604,
+      "name": "ai_ml_engineering/retrieval_augmented_generation/document_or_database_question_answering"
+    }
+  ],
+  "version": "1.0.0"
+}

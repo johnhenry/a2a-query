@@ -1,0 +1,79 @@
+{
+  "name": "poc/integrations-agent-example",
+  "schema_version": "0.7.0",
+  "version": "v1.0.0",
+  "description": "An example agent with IDE integrations support",
+  "authors": [
+    "Example Author"
+  ],
+  "created_at": "2025-06-16T17:06:37Z",
+  "skills": [
+    {
+      "name": "natural_language_processing/natural_language_understanding/contextual_comprehension",
+      "id": 10101
+    }
+  ],
+  "locators": [
+    {
+      "type": "docker_image",
+      "url": "https://ghcr.io/agntcy/dir/integrations-agent-example"
+    }
+  ],
+  "modules": [
+    {
+      "name": "runtime/mcp",
+      "data": {
+        "servers": [
+          {
+            "name": "github-mcp-server",
+            "type": "local",
+            "capabilities": [
+              "notify"
+            ],
+            "command": "docker",
+            "args": [
+              "run",
+              "-i",
+              "--rm",
+              "-e",
+              "GITHUB_PERSONAL_ACCESS_TOKEN",
+              "ghcr.io/github/github-mcp-server"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "runtime/a2a",
+      "data": {
+        "protocol_version": "0.2.6",
+        "card_data": {
+          "name": "example-agent",
+          "protocol_version": "0.2.6",
+          "description": "An agent that performs web searches and extracts information.",
+          "url": "http://localhost:8000",
+          "capabilities": {
+            "streaming": true,
+            "pushNotifications": false
+          },
+          "defaultInputModes": [
+            "text"
+          ],
+          "defaultOutputModes": [
+            "text"
+          ],
+          "skills": [
+            {
+              "id": "browser",
+              "name": "browser automation",
+              "description": "Performs web searches to retrieve information."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "signature": {
+    "signature": "signature_placeholder"
+  }
+}

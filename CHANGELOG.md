@@ -28,6 +28,17 @@
   only between packages that resolve the same copy of the core: a sibling still
   pinned to another core version (`mcp-query` 0.9.0, `acp-query` 0.1.0) ships a
   type that does not match this one.
+- **`agentCardFromOasfRecord(record)`** (johnhenry/a2a-query#9): the A2A agent
+  card inside an AGNTCY/OASF directory record, as the SDK's `AgentCard`. Reads
+  OASF 0.7.0 to 1.2.x, including the 1.2.0 move of the card into the module's
+  artifact, and translates A2A 0.3 cards. Pure: no directory client, no network, no
+  signature or digest checks. Failures throw `OasfCardError` with a `code`.
+- **New entry `@johnhenry/a2a-query/a2ui`** (johnhenry/a2a-query#11): validates
+  the A2UI 1.0 messages in cached artifacts (`readA2uiMessages`,
+  `validateA2uiMessage`), folds them into surfaces (`applyA2uiMessages`) and links
+  the components into a tree (`a2uiTree`). 1.0 only, no renderer, no new
+  dependency. Component properties are not checked against their catalog. `ajv` is a
+  new dev dependency: the tests compare the validator with the published schema.
 
 ## 0.1.0
 
