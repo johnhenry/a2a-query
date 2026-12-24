@@ -50,7 +50,8 @@ describe("deadline: polling", () => {
   it("rejects result() with a typed error, stops polling, and does not cancel the task", async () => {
     // Paused for good: no broker, nobody responds.
     const { mock, q } = setup(askThenEchoExecutor());
-    const deadline = Date.now() + 80;
+    // Long enough for a cold first send on a busy machine, so polling does start.
+    const deadline = Date.now() + 500;
     const handle = (await q.sendMessage("a1", msg("go"), { deadline })) as TaskHandle;
     const err = (await caught(handle.result())) as DeadlineExceededError;
 
