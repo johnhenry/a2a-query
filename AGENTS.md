@@ -83,13 +83,12 @@ A change is done when all of the following hold, not just when tests pass:
 
 ## Releases
 
-Bump `version` in `package.json` in a PR, add the `CHANGELOG.md` entry,
-merge, then push a tag `v<version>` (or dispatch
-`.github/workflows/release.yml` manually) — this repo's publish trigger is
-tag-push + `workflow_dispatch`, not the family's `release: published`
-standard, gated on typecheck + test + build (no coverage step), guarded by
-the `npm view` pre-flight idempotency check before
-`npm publish --provenance --access public --tag <rc|latest>`. The trigger
-deviation has no explanatory comment in `release.yml` yet — a known gap from
-the family CI standard, left for the separate CI-migration phase rather than
-fixed here.
+`main` is the release branch. Bump `version` in `package.json` and add the
+`CHANGELOG.md` entry in a PR; merging it releases.
+`.github/workflows/release.yml` runs on every push to `main` (and manually via
+`workflow_dispatch`): it gates on typecheck/test/build, then publishes if that
+version is not on npm yet, and does nothing otherwise. A prerelease version
+(one with a `-`) goes to the `rc` dist-tag, any other to `latest`. After
+publishing, the workflow creates the `v<version>` tag and the GitHub Release
+itself; do not push a tag or run `gh release create` by hand -- nothing
+listens for tags.
