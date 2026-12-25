@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - **`sendMessage(..., { deadline })`** (johnhenry/a2a-query#10): an absolute
   epoch-ms budget for the send, its retries and the task observation. When it
