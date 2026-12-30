@@ -1,6 +1,6 @@
 {
   "name": "@johnhenry/a2a-query",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Reactive, cached, embeddable A2A client for non-agentic apps \u2014 agent-card registry, task-handle store, approval broker. TanStack-Query-style, on the official @a2a-js/sdk.",
   "repository": {
     "type": "git",
